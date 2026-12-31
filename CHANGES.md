@@ -35,8 +35,12 @@ in the repo when uploading these files.
 7. **Search** — free-text search box across brand, model, module,
    serial, description, seller, location, movement, battery, status.
    Clear-filters also clears the search.
-8. **Stats** — stats bar now shows total value (HK$, from Final Price
-   HKD of the watches currently shown) and count by brand.
+8. **Stats** — stats bar is a compact pull-down, collapsed by default
+   to one line (watch count, filter indicator when active, total HK$
+   value from Final Price HKD of the watches currently shown, and a
+   chevron). Tapping expands it to show the total value and one brand
+   per line (`Brand × count`, sorted by count descending, then name).
+   The expanded/collapsed state is not remembered between visits.
 9. **New fields** — Status (Owned/Sold/Wishlist, with filter and a
    badge on non-Owned cards), Serial Number, Battery/Service Date,
    Shipping/Fees (same currency, included in the Final Price HKD
