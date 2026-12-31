@@ -1463,5 +1463,11 @@ if ('serviceWorker' in navigator) {
     });
 }
 
+// Ask the browser to keep this app's storage (best effort; does not
+// protect against deleting the home-screen icon — export backups too)
+if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist().catch(() => {});
+}
+
 // Start the app
 init();
