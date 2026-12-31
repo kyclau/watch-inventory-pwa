@@ -540,13 +540,20 @@ function render() {
         const byBrand = {};
         sortedWatches.forEach(w => {
             const b = w.brand || 'Unknown';
-            byBrand[b] = (byBrand[b] || 0) + 1;
+            if (!byBrand[b]) byBrand[b] = { count: 0, value: 0 };
+            byBrand[b].count += 1;
+            byBrand[b].value += parseMoney(w.finalPriceHKD);
         });
         const brandEl = document.getElementById('brandCounts');
         if (brandEl) {
-            brandEl.textContent = Object.entries(byBrand)
-                .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-                .map(([brand, count]) => brand + ' × ' + count).join('\n');
+            brandEl.innerHTML = Object.entries(byBrand)
+                .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+                .map(([brand, s]) =>
+                    '<div class="stats-brand-row">' +
+                    '<span class="stats-brand-name">' + escapeHtml(brand) + ' × ' + s.count + ' —</span>' +
+                    '<span class="stats-brand-value">' +
+                    (s.value > 0 ? 'HK$ ' + s.value.toLocaleString(undefined, {maximumFractionDigits: 0}) : '—') +
+                    '</span></div>').join('');
         }
     }
 
