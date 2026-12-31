@@ -22,10 +22,16 @@
         </header>
 
         <div class="stats" id="statsBar">
-            <span id="watchCount">0 watches</span>
-            <span id="filterActiveCount" style="display:none; color:#F21E4A; font-weight:bold; margin-left:10px;">(Filtered)</span>
-            <div id="totalValue" class="stats-sub"></div>
-            <div id="brandCounts" class="stats-sub"></div>
+            <button type="button" class="stats-toggle" id="statsToggle" aria-expanded="false" aria-controls="statsDetails">
+                <span id="watchCount">0 watches</span>
+                <span id="filterActiveCount" style="display:none; color:#F21E4A; font-weight:bold; margin-left:6px;">(Filtered)</span>
+                <span id="statsSummaryValue"></span>
+                <span class="stats-chevron" id="statsChevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="stats-details" id="statsDetails" hidden>
+                <div id="totalValue" class="stats-sub"></div>
+                <div id="brandCounts" class="stats-sub stats-brands"></div>
+            </div>
         </div>
 
         <div class="search-controls">
