@@ -4,10 +4,10 @@
   "description": "Manage your watch collection inventory",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#1a1a2e",
-  "theme_color": "#1a1a2e",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "orientation": "portrait-primary",
-  "scope": "/watch-inventory-pwa/",
+  "scope": "./",
   "icons": [
     {
       "src": "icons/icon-192.png",
