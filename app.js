@@ -773,7 +773,11 @@ function setupEventListeners() {
         exportPWADataBtn.addEventListener('click', exportPWAData);
     }
     if (importPWAFile) {
-        importPWAFile.addEventListener('change', (e) => importPWAData(e.target.files[0]));
+        importPWAFile.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            e.target.value = ''; // allow re-importing the same file
+            if (file) importPWAData(file);
+        });
     }
     
     // Close sync modal on outside click
@@ -1295,31 +1299,77 @@ function updateLastExportInfo() {
 }
 
 // EXPORT DATA
+// iOS standalone PWAs ignore a.click() downloads, so offer the file via
+// the share sheet first ("Save to Files"), then fall back to a normal
+// download, then to opening the blob URL. The last-export date is only
+// recorded once one of those actually succeeds — cancelling the share
+// sheet does not count as an export.
 async function exportPWAData() {
     if (watches.length === 0) {
         alert('No watches to export!');
         return;
     }
-    
+
     const exportData = {
         version: '2026.12.31.1',
         exportDate: new Date().toISOString(),
         platform: 'PWA-iOS',
         watches: watches
     };
-    
+
+    const filename = `watch-backup-pwa-${new Date().toISOString().split('T')[0]}.json`;
     const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `watch-backup-pwa-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    
-    URL.revokeObjectURL(url);
-    localStorage.setItem('klWatchLastExportAt', new Date().toISOString());
-    updateLastExportInfo();
-    alert(`Exported ${watches.length} watches!`);
+
+    const markExported = (how) => {
+        localStorage.setItem('klWatchLastExportAt', new Date().toISOString());
+        updateLastExportInfo();
+        alert(`Exported ${watches.length} watches (${how})!`);
+    };
+
+    // 1) Share sheet (iPhone/iPad PWA: Save to Files, AirDrop, Mail…)
+    try {
+        const file = new File([blob], filename, { type: 'application/json' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: filename });
+            markExported('shared');
+            return;
+        }
+    } catch (error) {
+        if (error && error.name === 'AbortError') {
+            // User cancelled the share sheet — not an export.
+            return;
+        }
+        console.warn('Share export failed, falling back to download', error);
+    }
+
+    // 2) Normal download (desktop / Android browsers)
+    try {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        // Give the browser a moment to start the download before revoking.
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        markExported('downloaded');
+        return;
+    } catch (error) {
+        console.warn('Download export failed, opening blob URL', error);
+    }
+
+    // 3) Last resort: open the JSON so it can be saved manually.
+    try {
+        const url = URL.createObjectURL(blob);
+        const opened = window.open(url, '_blank');
+        if (!opened) throw new Error('Popup blocked');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        markExported('opened — save the page as ' + filename);
+    } catch (error) {
+        console.error('Export failed:', error);
+        alert('Export failed on this device. Try opening the page in Safari/Chrome and exporting there.');
+    }
 }
 
 // IMPORT DATA
@@ -1335,14 +1385,21 @@ async function importPWAData(file) {
             
             const importedWatches = importData.watches;
             let added = 0;
+            let updated = 0;
             let skipped = 0;
-            
+
+            // Merge mode (Sync modal toggle, default off): a matching
+            // existing watch is updated with the imported values instead
+            // of being skipped as a duplicate.
+            const mergeToggle = document.getElementById('importMergeToggle');
+            const mergeMode = !!(mergeToggle && mergeToggle.checked);
+
             const norm = (v) => String(v == null ? '' : v).trim().toLowerCase();
-            const isDuplicate = (candidate, pool) => pool.some(w => {
+            const findMatch = (candidate, pool) => pool.find(w => {
                 // Same serial number = same watch.
                 if (norm(candidate.serialNumber) && norm(candidate.serialNumber) === norm(w.serialNumber)) return true;
-                // Brand + model + module all present and equal = duplicate.
-                // A blank module alone never makes two watches duplicates.
+                // Brand + model + module all present and equal = same watch.
+                // A blank module alone never makes two watches match.
                 return norm(candidate.brand) && norm(candidate.modelName) && norm(candidate.moduleNumber) &&
                     norm(candidate.brand) === norm(w.brand) &&
                     norm(candidate.modelName) === norm(w.modelName) &&
@@ -1353,22 +1410,44 @@ async function importPWAData(file) {
                 if (!imported || typeof imported !== 'object') { skipped++; continue; }
                 const watch = Object.assign({}, imported);
                 delete watch.id; // never overwrite an existing record by id
-                if (!watch.status) watch.status = 'Owned';
                 if (!Array.isArray(watch.images)) watch.images = [];
-                if (isDuplicate(watch, watches)) {
+                const existing = findMatch(watch, watches);
+                if (existing && mergeMode) {
+                    // Update in place, keeping the existing record's id.
+                    // Only non-empty imported values overwrite, so a
+                    // partial file (e.g. dimensions only) cannot wipe
+                    // fields it does not carry; images are replaced
+                    // only when the import actually has images.
+                    const merged = Object.assign({}, existing);
+                    Object.keys(watch).forEach((key) => {
+                        const value = watch[key];
+                        if (key === 'images') {
+                            if (Array.isArray(value) && value.length > 0) merged.images = value;
+                        } else if (value !== '' && value !== null && value !== undefined) {
+                            merged[key] = value;
+                        }
+                    });
+                    merged.id = existing.id;
+                    await saveWatch(merged);
+                    Object.assign(existing, merged); // keep pool current for later rows
+                    updated++;
+                } else if (existing) {
                     skipped++;
                 } else {
+                    if (!watch.status) watch.status = 'Owned';
                     const newId = await saveWatch(watch);
                     watch.id = newId;
                     watches.push(watch); // dedupe within the import file too
                     added++;
                 }
             }
-            
+
             await loadWatches();
             refreshView();
-            
-            alert(`Imported ${added} new watches! (Skipped ${skipped} duplicates)`);
+
+            alert(mergeMode
+                ? `Import complete: ${added} added, ${updated} updated, ${skipped} skipped.`
+                : `Imported ${added} new watches! (Skipped ${skipped} duplicates)`);
         } catch (error) {
             alert('Import failed: ' + error.message);
         }
