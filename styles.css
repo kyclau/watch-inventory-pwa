@@ -74,10 +74,41 @@ body {
     background: #000000; /* Black Background */
     border: 1px solid #C1A981; /* Gravy Border */
     border-radius: 8px;
-    padding: 10px 15px;
-    margin-bottom: 20px;
+    margin-bottom: 14px;
     font-size: 14px;
     color: #C1A981; /* Gravy Text */
+    overflow: hidden;
+}
+
+.stats-toggle {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.stats-chevron {
+    margin-left: auto;
+    padding-left: 10px;
+    font-size: 16px;
+    line-height: 1;
+}
+
+.stats-details {
+    padding: 2px 12px 10px;
+    border-top: 1px solid rgba(193, 169, 129, 0.35);
+}
+
+.stats-brands {
+    white-space: pre-line;
+    line-height: 1.55;
 }
 
 .sort-controls {
