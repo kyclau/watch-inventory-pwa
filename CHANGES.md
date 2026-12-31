@@ -39,7 +39,8 @@ in the repo when uploading these files.
    to one line (watch count, filter indicator when active, total HK$
    value from Final Price HKD of the watches currently shown, and a
    chevron). Tapping expands it to show the total value and one brand
-   per line (`Brand × count`, sorted by count descending, then name).
+   per line (`Brand × count — HK$ value`, the brand's total Final
+   Price HKD, right-aligned; sorted by count descending, then name).
    The expanded/collapsed state is not remembered between visits.
 9. **New fields** — Status (Owned/Sold/Wishlist, with filter and a
    badge on non-Owned cards), Serial Number, Battery/Service Date,
