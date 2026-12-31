@@ -14,11 +14,20 @@ in the repo when uploading these files.
    (updates picked up immediately, offline still works), cache-first
    for other same-origin assets, non-GET/cross-origin requests bypass
    the cache. Cache version bumped to `kl-watch-cabinet-v11`.
-2. **Import safety** — imported `id` is stripped, so an import can no
-   longer overwrite an existing watch. Duplicates are detected by
-   serial number, or by brand + model + module (all three present);
-   a blank module number no longer makes watches "duplicates".
-   Duplicates within the import file itself are also skipped.
+2. **Import safety + merge mode** — imported `id` is stripped, so an
+   import can no longer overwrite an existing watch by id. Matches
+   are detected by serial number, or by brand + model + module (all
+   three present); a blank module number no longer makes watches
+   "duplicates", and duplicates within the import file itself are
+   handled too. The Sync modal gains an **"Update existing watches
+   (merge)"** toggle (default off): off keeps the old behaviour
+   (matches skipped); on updates a matching watch in place, keeping
+   its existing id, with only the non-empty imported values
+   overwriting (images replaced only if the import has images), so a
+   partial file — e.g. dimensions filled in elsewhere — merges
+   without wiping other fields. The result alert reports
+   added / updated / skipped. Re-importing the same file now works
+   (file input is reset after each pick).
 3. **Exchange-rate cache** — rates are now actually stored per
    currency with a timestamp (1-hour cache), instead of refetching
    every time. Custom ("Other") currency codes are honoured.
@@ -47,9 +56,16 @@ in the repo when uploading these files.
    Shipping/Fees (same currency, included in the Final Price HKD
    conversion), Strap and Strap/Lug Width. Wired through form, edit,
    detail view, search and export/import.
-10. **Backup & delete safety** — Sync modal shows the last export
-    date with a warning if never exported or over 30 days ago
-    (stored in localStorage). Deleting a watch shows a 10-second
+10. **Backup & delete safety** — Export now works in the iOS
+    standalone PWA (where `a.click()` downloads silently fail): it
+    offers the JSON via the share sheet first
+    (`navigator.canShare`/`navigator.share` with a `File`, so
+    "Save to Files" works), falls back to a normal download, then to
+    opening the blob URL. The last-export date is recorded only
+    after a share/download actually succeeds — cancelling the share
+    sheet does not count. Sync modal shows the last export date with
+    a warning if never exported or over 30 days ago (stored in
+    localStorage). Deleting a watch shows a 10-second
     Undo toast that restores the record with its original id.
     Editing a watch now preserves its original Saved Date.
 11. **Accessibility** — removed `user-scalable=no`/`maximum-scale`,
