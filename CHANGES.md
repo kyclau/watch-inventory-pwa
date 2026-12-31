@@ -1,0 +1,60 @@
+# Watch Inventory PWA — review fixes
+
+Prepared 2026-12-31 from `kyclau/watch-inventory-pwa` (main). Design and
+data compatibility kept: IndexedDB name `KLWatchCabinetDB`, store
+`watches`, and all existing fields unchanged, so existing records load
+as before (missing new fields default sensibly, e.g. status = Owned).
+Note: `logo.png` and `icons/` were not copied — keep the existing ones
+in the repo when uploading these files.
+
+## Bug fixes
+1. **Service worker** — now registered (`./service-worker.js`, relative
+   so it works under the GitHub Pages sub-path). Asset paths are
+   relative (`./…`). Network-first for HTML/JS/CSS with cache fallback
+   (updates picked up immediately, offline still works), cache-first
+   for other same-origin assets, non-GET/cross-origin requests bypass
+   the cache. Cache version bumped to `kl-watch-cabinet-v11`.
+2. **Import safety** — imported `id` is stripped, so an import can no
+   longer overwrite an existing watch. Duplicates are detected by
+   serial number, or by brand + model + module (all three present);
+   a blank module number no longer makes watches "duplicates".
+   Duplicates within the import file itself are also skipped.
+3. **Exchange-rate cache** — rates are now actually stored per
+   currency with a timestamp (1-hour cache), instead of refetching
+   every time. Custom ("Other") currency codes are honoured.
+4. **Duplicate `sortWatches`** — the first, dead definition removed.
+5. **HTML escaping** — brand/model/status/detail fields/gallery are
+   escaped before `innerHTML`; the URL field is a clickable link only
+   for `http:`/`https:` URLs.
+
+## Improvements
+6. **Photos** — selected images are resized to max 1200px and stored
+   as JPEG quality 0.82 (fallback to original on failure), grid and
+   thumbnail images use `loading="lazy"`, and the external
+   placehold.co placeholder is replaced with a local inline SVG.
+7. **Search** — free-text search box across brand, model, module,
+   serial, description, seller, location, movement, battery, status.
+   Clear-filters also clears the search.
+8. **Stats** — stats bar now shows total value (HK$, from Final Price
+   HKD of the watches currently shown) and count by brand.
+9. **New fields** — Status (Owned/Sold/Wishlist, with filter and a
+   badge on non-Owned cards), Serial Number, Battery/Service Date,
+   Shipping/Fees (same currency, included in the Final Price HKD
+   conversion), Strap and Strap/Lug Width. Wired through form, edit,
+   detail view, search and export/import.
+10. **Backup & delete safety** — Sync modal shows the last export
+    date with a warning if never exported or over 30 days ago
+    (stored in localStorage). Deleting a watch shows a 10-second
+    Undo toast that restores the record with its original id.
+    Editing a watch now preserves its original Saved Date.
+11. **Accessibility** — removed `user-scalable=no`/`maximum-scale`,
+    added `viewport-fit=cover`, `label for=` attributes, aria-labels
+    on emoji/icon buttons, and safe-area padding (app container,
+    modal actions, toast).
+12. **Manifest** — theme/background unified to `#000000` (matching
+    the app), `scope` changed to relative `./`.
+
+## Files
+- `index.html`, `app.js`, `styles.css`, `manifest.json`,
+  `service-worker.js` — updated, ready to upload over the repo copies.
+- `CHANGES.md` — this file (optional to upload).
