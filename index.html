@@ -402,7 +402,13 @@
                 <p id="lastExportInfo" style="color: #ffffff; margin-bottom: 16px; font-size: 13px;"></p>
                 
                 <button class="btn-primary" id="exportPWADataBtn" style="width: 100%; padding: 14px; margin-bottom: 12px; background: #C1A981;">📥 Export to JSON</button>
-                
+
+                <label for="importMergeToggle" style="display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; color: #ffffff; font-size: 13px; cursor: pointer;">
+                    <input type="checkbox" id="importMergeToggle" style="width: 20px; height: 20px; flex: 0 0 auto; margin-top: 1px;">
+                    <span><strong>Update existing watches (merge)</strong><br>
+                    <span style="color: #C1A981;">Off: duplicates are skipped. On: a matching watch (same serial, or same brand + model + module) is updated with the imported values; new watches are still added.</span></span>
+                </label>
+
                 <label style="display: block; width: 100%; padding: 14px; background: #C1A981; border-radius: 8px; cursor: pointer; text-align: center; color: white; font-weight: 600;">
                     📤 Import from JSON
                     <input type="file" id="importPWAFile" accept=".json" style="display: none;">
