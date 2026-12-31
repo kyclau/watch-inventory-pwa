@@ -107,8 +107,25 @@ body {
 }
 
 .stats-brands {
-    white-space: pre-line;
     line-height: 1.55;
+}
+
+.stats-brand-row {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+}
+
+.stats-brand-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.stats-brand-value {
+    margin-left: auto;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
 }
 
 .sort-controls {
