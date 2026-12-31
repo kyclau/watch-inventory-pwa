@@ -14,8 +14,43 @@ let activeFilters = {
     module: '',
     material: '',
     movement: '',
-    location: ''
+    location: '',
+    status: ''
 };
+let searchQuery = '';
+let lastDeletedWatch = null;
+let undoTimer = null;
+
+// Escape user/imported text before injecting into innerHTML.
+function escapeHtml(value) {
+    return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// Only http/https URLs become clickable links.
+function safeHttpUrl(value) {
+    try {
+        const u = new URL(String(value || '').trim());
+        return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : '';
+    } catch (e) {
+        return '';
+    }
+}
+
+function parseMoney(value) {
+    const n = parseFloat(String(value == null ? '' : value).replace(/[^0-9.-]+/g, ''));
+    return isNaN(n) ? 0 : n;
+}
+
+// Local inline placeholder (works offline, no external request).
+const PLACEHOLDER_IMG = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300">' +
+    '<rect width="400" height="300" fill="#1a1a2e"/>' +
+    '<text x="200" y="155" fill="#C1A981" font-family="sans-serif" font-size="22" text-anchor="middle">No Image</text></svg>');
 
 const DB_NAME = 'KLWatchCabinetDB';
 const DB_VERSION = 1;
@@ -24,25 +59,24 @@ const STORE_NAME = 'watches';
 let db = null;
 
 // --- EXCHANGE RATE LOGIC ---
-let rateCache = { data: null, timestamp: 0 };
+let rateCache = {}; // per currency: { JPY: { rate, timestamp }, ... }
 const CACHE_DURATION = 3600000; // 1 hour
 
 async function getExchangeRate(currency) {
     if (currency === 'HKD') return 1;
     
     const now = Date.now();
-    if (rateCache.data && rateCache[currency] && (now - rateCache.timestamp) < CACHE_DURATION) {
-        return rateCache[currency];
+    const cached = rateCache[currency];
+    if (cached && (now - cached.timestamp) < CACHE_DURATION) {
+        return cached.rate;
     }
 
     try {
-        const response = await fetch(`https://api.exchangerate-api.com/v4/latest/${currency}`);
+        const response = await fetch(`https://api.exchangerate-api.com/v4/latest/${encodeURIComponent(currency)}`);
         const data = await response.json();
-        
-        rateCache.timestamp = now;
-        rateCache.data = data.rates;
-        
-        return data.rates['HKD'] || null;
+        const rate = data && data.rates ? data.rates['HKD'] : null;
+        if (rate) rateCache[currency] = { rate: rate, timestamp: now };
+        return rate || null;
     } catch (error) {
         console.error('Error fetching exchange rate:', error);
         return null;
@@ -51,7 +85,12 @@ async function getExchangeRate(currency) {
 
 async function calculateFinalPrice() {
     const priceInput = document.getElementById('price').value;
-    const currency = document.getElementById('currency').value;
+    const shippingInput = document.getElementById('shippingFees');
+    const shipping = shippingInput ? parseMoney(shippingInput.value) : 0;
+    let currency = document.getElementById('currency').value;
+    if (currency === 'other') {
+        currency = document.getElementById('currencyOther').value.trim().toUpperCase();
+    }
     const finalPriceField = document.getElementById('finalPriceHKD');
     const rateInfo = document.getElementById('rateInfo');
 
@@ -66,8 +105,8 @@ async function calculateFinalPrice() {
     }
 
     if (currency === 'HKD') {
-        finalPriceField.value = cleanPrice.toLocaleString();
-        if(rateInfo) rateInfo.textContent = 'No conversion needed';
+        finalPriceField.value = (cleanPrice + shipping).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        if(rateInfo) rateInfo.textContent = shipping ? 'Price + shipping/fees, no conversion needed' : 'No conversion needed';
         return;
     }
 
@@ -75,9 +114,9 @@ async function calculateFinalPrice() {
     const rate = await getExchangeRate(currency);
 
     if (rate) {
-        const finalPrice = cleanPrice * rate;
+        const finalPrice = (cleanPrice + shipping) * rate;
         finalPriceField.value = finalPrice.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        if(rateInfo) rateInfo.textContent = `Rate: 1 ${currency} = ${rate.toFixed(4)} HKD`;
+        if(rateInfo) rateInfo.textContent = `Rate: 1 ${currency} = ${rate.toFixed(4)} HKD` + (shipping ? ' (incl. shipping/fees)' : '');
     } else {
         finalPriceField.value = 'Error';
         if(rateInfo) rateInfo.textContent = 'Could not fetch rate';
@@ -174,85 +213,48 @@ async function getWatch(id) {
     });
 }
 
-// Convert file to base64
+// Resize/compress an image file to max 1200px JPEG (quality 0.82)
+// so IndexedDB and JSON exports stay small. Falls back to the
+// original file if decoding/canvas fails.
+async function fileToCompressedDataUrl(file) {
+    try {
+        let bitmap = null;
+        if (window.createImageBitmap) {
+            bitmap = await createImageBitmap(file);
+        } else {
+            const dataUrl = await fileToBase64(file);
+            bitmap = await new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = reject;
+                img.src = dataUrl;
+            });
+        }
+        const srcW = bitmap.width, srcH = bitmap.height;
+        const scale = Math.min(1, 1200 / Math.max(srcW, srcH));
+        const w = Math.max(1, Math.round(srcW * scale));
+        const h = Math.max(1, Math.round(srcH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(bitmap, 0, 0, w, h);
+        if (bitmap.close) bitmap.close();
+        return canvas.toDataURL('image/jpeg', 0.82);
+    } catch (e) {
+        console.warn('Image compression failed, storing original', e);
+        return fileToBase64(file);
+    }
+}
+
+// Convert file to base64 (fallback)
 function fileToBase64(file) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result);
         reader.onerror = reject;
         reader.readAsDataURL(file);
-    });
-}
-
-// Sort watches
-function sortWatches() {
-    sortedWatches = [...watches];
-    
-    sortedWatches.sort((a, b) => {
-        let valA, valB;
-        let result = 0;
-        
-        if (sortField === 'brandModel') {
-            // LEVEL 1: Brand
-            const brandA = (a.brand || '').toLowerCase();
-            const brandB = (b.brand || '').toLowerCase();
-            
-            if (brandA < brandB) result = -1;
-            else if (brandA > brandB) result = 1;
-            else {
-                // LEVEL 2: Model
-                const modelA = (a.modelName || '').toLowerCase();
-                const modelB = (b.modelName || '').toLowerCase();
-                if (modelA < modelB) result = -1;
-                else if (modelA > modelB) result = 1;
-                else result = 0;
-            }
-        } 
-        else if (sortField === 'finalPriceHKD') {
-            const parsePrice = (p) => {
-                if (!p) return 0;
-                return parseFloat(p.toString().replace(/[^0-9.-]+/g, "")) || 0;
-            };
-            valA = parsePrice(a.finalPriceHKD);
-            valB = parsePrice(b.finalPriceHKD);
-            
-            if (valA < valB) result = -1;
-            else if (valA > valB) result = 1;
-            else result = 0;
-        } 
-        else if (sortField === 'purchasedDate') {
-            // Convert both to timestamps (numbers) for reliable comparison
-            const dateA = parseDate(a.purchasedDate);
-            const dateB = parseDate(b.purchasedDate);
-            
-            valA = dateA.getTime(); 
-            valB = dateB.getTime();
-            
-            if (valA < valB) result = -1;
-            else if (valA > valB) result = 1;
-            else result = 0;
-        } 
-        else if (sortField === 'year') {
-            valA = parseInt(a.year) || 0;
-            valB = parseInt(b.year) || 0;
-            
-            if (valA < valB) result = -1;
-            else if (valA > valB) result = 1;
-            else result = 0;
-        } 
-        else {
-            // Fallback to savedDate
-            const dateA = parseDate(a.savedDate);
-            const dateB = parseDate(b.savedDate);
-            valA = dateA.getTime();
-            valB = dateB.getTime();
-            if (valA < valB) result = -1;
-            else if (valA > valB) result = 1;
-            else result = 0;
-        }
-        
-        // Apply Direction
-        return sortOrder === 'asc' ? result : -result;
     });
 }
 
@@ -287,7 +289,8 @@ function populateFilterDropdowns() {
         { key: 'moduleNumber', id: 'filterModule' },
         { key: 'caseMaterial', id: 'filterMaterial' },
         { key: 'movement', id: 'filterMovement' },
-        { key: 'location', id: 'filterLocation' }
+        { key: 'location', id: 'filterLocation' },
+        { key: 'status', id: 'filterStatus' }
     ];
 
     fields.forEach(field => {
@@ -296,11 +299,15 @@ function populateFilterDropdowns() {
         
         const values = new Set();
         watches.forEach(w => {
-            const val = w[field.key];
-            if (val && val.trim() !== '') {
-                values.add(val.trim());
+            let val = w[field.key];
+            if (field.key === 'status' && !val) val = 'Owned'; // old records
+            if (val != null && String(val).trim() !== '') {
+                values.add(String(val).trim());
             }
         });
+        if (field.key === 'status') {
+            ['Owned', 'Sold', 'Wishlist'].forEach(v => values.add(v));
+        }
 
         const currentVal = select.value;
         select.innerHTML = '<option value="">All</option>';
@@ -315,7 +322,9 @@ function populateFilterDropdowns() {
             select.value = currentVal;
         } else {
             select.value = '';
-            activeFilters[field.key === 'moduleNumber' ? 'module' : field.key] = '';
+            const filterKey = field.key === 'moduleNumber' ? 'module'
+                : field.key === 'caseMaterial' ? 'material' : field.key;
+            if (filterKey in activeFilters) activeFilters[filterKey] = '';
         }
     });
 }
@@ -329,6 +338,13 @@ function applyFilters() {
         if (activeFilters.material && w.caseMaterial !== activeFilters.material) return false;
         if (activeFilters.movement && w.movement !== activeFilters.movement) return false;
         if (activeFilters.location && w.location !== activeFilters.location) return false;
+        if (activeFilters.status && (w.status || 'Owned') !== activeFilters.status) return false;
+        if (searchQuery) {
+            const haystack = [w.brand, w.modelName, w.moduleNumber, w.serialNumber,
+                w.description, w.seller, w.location, w.movement, w.battery, w.status]
+                .filter(Boolean).join(' ').toLowerCase();
+            if (!haystack.includes(searchQuery)) return false;
+        }
         return true;
     });
     return filtered;
@@ -474,7 +490,7 @@ function refreshView() {
 
 // NEW: Update Filter UI State
 function updateFilterUI() {
-    const hasFilters = Object.values(activeFilters).some(v => v !== '');
+    const hasFilters = Object.values(activeFilters).some(v => v !== '') || searchQuery !== '';
     const clearBtn = document.getElementById('clearFiltersBtn');
     if (clearBtn) clearBtn.style.display = hasFilters ? 'block' : 'none';
 }
@@ -508,18 +524,40 @@ function render() {
         } else {
             filterActiveCount.style.display = 'none';
         }
+
+        const totalHKD = sortedWatches.reduce((sum, w) => sum + parseMoney(w.finalPriceHKD), 0);
+        const totalEl = document.getElementById('totalValue');
+        if (totalEl) {
+            totalEl.textContent = totalHKD > 0
+                ? 'Total value: HK$ ' + totalHKD.toLocaleString(undefined, {maximumFractionDigits: 0})
+                : '';
+        }
+        const byBrand = {};
+        sortedWatches.forEach(w => {
+            const b = w.brand || 'Unknown';
+            byBrand[b] = (byBrand[b] || 0) + 1;
+        });
+        const brandEl = document.getElementById('brandCounts');
+        if (brandEl) {
+            brandEl.textContent = Object.keys(byBrand).sort()
+                .map(b => b + ' × ' + byBrand[b]).join('  ·  ');
+        }
     }
 
     watchGrid.innerHTML = sortedWatches.map(watch => {
-        const imgUrl = watch.images && watch.images.length > 0 ? watch.images[0] : 'https://placehold.co/400x300?text=No+Image';
+        const rawImg = watch.images && watch.images.length > 0 ? String(watch.images[0]) : '';
+        const imgUrl = (rawImg.startsWith('data:image/') || safeHttpUrl(rawImg)) ? rawImg : PLACEHOLDER_IMG;
         const brand = watch.brand || 'Unknown';
         const model = watch.modelName || 'Unknown';
+        const status = watch.status || 'Owned';
+        const badge = status !== 'Owned' ? `<span class="card-status">${escapeHtml(status)}</span>` : '';
         return `
-            <div class="card" data-id="${watch.id}">
-                <img src="${imgUrl}" alt="${brand} ${model}">
+            <div class="card" data-id="${escapeHtml(watch.id)}">
+                <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(brand + ' ' + model)}" loading="lazy">
                 <div class="card-info">
-                    <div class="card-brand">${brand}</div>
-                    <div class="card-model">${model}</div>
+                    <div class="card-brand">${escapeHtml(brand)}</div>
+                    <div class="card-model">${escapeHtml(model)}</div>
+                    ${badge}
                 </div>
             </div>
         `;
@@ -559,7 +597,15 @@ function setupEventListeners() {
         refreshView();
     });
 
-    // NEW: Filter Modal Events (Add this block immediately after the Sort listeners)
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput) {
+        searchInput.addEventListener('input', function() {
+            searchQuery = this.value.trim().toLowerCase();
+            refreshView();
+        });
+    }
+
+    // Filter Modal Events
     const openFilterBtn = document.getElementById('openFilterBtn');
     const closeFilterBtn = document.getElementById('closeFilterBtn');
     const applyFiltersBtn = document.getElementById('applyFiltersBtn');
@@ -577,6 +623,7 @@ function setupEventListeners() {
             document.getElementById('filterMaterial').value = activeFilters.material || '';
             document.getElementById('filterMovement').value = activeFilters.movement || '';
             document.getElementById('filterLocation').value = activeFilters.location || '';
+            document.getElementById('filterStatus').value = activeFilters.status || '';
             filterModal.classList.add('active');
         });
     }
@@ -591,6 +638,7 @@ function setupEventListeners() {
             activeFilters.material = document.getElementById('filterMaterial').value;
             activeFilters.movement = document.getElementById('filterMovement').value;
             activeFilters.location = document.getElementById('filterLocation').value;
+            activeFilters.status = document.getElementById('filterStatus').value;
             filterModal.classList.remove('active');
             refreshView();
         });
@@ -609,7 +657,10 @@ function setupEventListeners() {
 
     // NEW: Reset Filters Function (Add this helper function inside setupEventListeners or globally)
     function resetFilters() {
-        activeFilters = { brand: '', battery: '', module: '', material: '', movement: '', location: '' };
+        activeFilters = { brand: '', battery: '', module: '', material: '', movement: '', location: '', status: '' };
+        searchQuery = '';
+        const si = document.getElementById('searchInput');
+        if (si) si.value = '';
         filterModal.classList.remove('active');
         refreshView();
     }
@@ -633,8 +684,10 @@ function setupEventListeners() {
         calculateFinalPrice(); // Trigger calculation on currency change
     });
 
-    // Trigger calculation on price input
+    // Trigger calculation on price / shipping / custom currency input
     document.getElementById('price').addEventListener('input', calculateFinalPrice);
+    document.getElementById('shippingFees').addEventListener('input', calculateFinalPrice);
+    document.getElementById('currencyOther').addEventListener('input', calculateFinalPrice);
 
     // Case Material other input toggle
     // Case Material other input toggle
@@ -683,7 +736,10 @@ function setupEventListeners() {
     const importPWAFile = document.getElementById('importPWAFile');
     
     if (syncMenuBtn) {
-        syncMenuBtn.addEventListener('click', () => syncModal.classList.add('active'));
+        syncMenuBtn.addEventListener('click', () => {
+            updateLastExportInfo();
+            syncModal.classList.add('active');
+        });
     }
     if (closeSyncModal) {
         closeSyncModal.addEventListener('click', () => syncModal.classList.remove('active'));
@@ -712,7 +768,7 @@ async function handleImageSelect(e) {
 
     // Process new files
     for (let i = 0; i < files.length; i++) {
-        const base64 = await fileToBase64(files[i]);
+        const base64 = await fileToCompressedDataUrl(files[i]);
         // Only add if not already in the list (prevents accidental double selection)
         if (!selectedImages.includes(base64)) {
             selectedImages.push(base64);
@@ -861,11 +917,19 @@ async function handleFormSubmit(e) {
         url: document.getElementById('url').value,
         description: document.getElementById('description').value,
         purchasedDate: document.getElementById('purchasedDate').value,
+        status: document.getElementById('status').value || 'Owned',
+        serialNumber: document.getElementById('serialNumber').value.trim(),
+        shippingFees: document.getElementById('shippingFees').value,
+        lugWidth: document.getElementById('lugWidth').value.trim(),
+        strap: document.getElementById('strap').value.trim(),
+        serviceDate: document.getElementById('serviceDate').value,
         images: selectedImages
     };
 
     if (editingWatchId) {
         watch.id = editingWatchId;
+        const existing = watches.find(w => w.id === editingWatchId);
+        if (existing && existing.savedDate) watch.savedDate = existing.savedDate;
         // selectedImages ALREADY contains existing + new images because of step 3 & 1
         // We just save the current state of selectedImages
         if (selectedImages.length > 0) {
@@ -924,19 +988,30 @@ async function openDetail(id) {
         { label: 'Location', value: watch.location },
         { label: 'URL', value: watch.url, full: true },
         { label: 'Description', value: watch.description, full: true, long: true },
+        { label: 'Status', value: watch.status || 'Owned' },
+        { label: 'Serial Number', value: watch.serialNumber },
+        { label: 'Shipping / Fees', value: watch.shippingFees ? ((watch.currency || '') + ' ' + watch.shippingFees) : '' },
+        { label: 'Strap / Lug Width', value: watch.lugWidth },
+        { label: 'Strap', value: watch.strap },
+        { label: 'Battery / Service Date', value: watch.serviceDate },
         { label: 'Purchased', value: watch.purchasedDate },
         { label: 'Saved Date', value: watch.savedDate }
     ];
 
     const grid = document.getElementById('detailGrid');
     grid.innerHTML = fields.map(f => {
-        if (!f.value) return '';
+        if (!f.value || String(f.value).trim() === '') return '';
         const fullClass = f.full ? ' detail-full' : '';
         const longClass = f.long ? ' long' : '';
+        let valueHtml = escapeHtml(f.value);
+        if (f.label === 'URL') {
+            const href = safeHttpUrl(f.value);
+            if (href) valueHtml = '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(f.value) + '</a>';
+        }
         return `
             <div class="detail-row${fullClass}">
-                <div class="detail-label">${f.label}</div>
-                <div class="detail-value${longClass}">${f.value}</div>
+                <div class="detail-label">${escapeHtml(f.label)}</div>
+                <div class="detail-value${longClass}">${valueHtml}</div>
             </div>
         `;
     }).join('');
@@ -959,8 +1034,8 @@ function updateGallery() {
         'Image ' + (currentImageIndex + 1) + ' of ' + currentImages.length;
 
     const thumbs = document.getElementById('galleryThumbnails');
-    thumbs.innerHTML = currentImages.map((img, i) => 
-        '<img src="' + img + '" class="' + (i === currentImageIndex ? 'active' : '') + '" data-index="' + i + '">'
+    thumbs.innerHTML = currentImages.map((img, i) =>
+        '<img src="' + escapeHtml(img) + '" alt="" loading="lazy" class="' + (i === currentImageIndex ? 'active' : '') + '" data-index="' + i + '">'
     ).join('');
 
     thumbs.querySelectorAll('img').forEach(thumb => {
@@ -1114,6 +1189,12 @@ function editCurrentWatch() {
     document.getElementById('url').value = watch.url || '';
     document.getElementById('description').value = watch.description || '';
     document.getElementById('purchasedDate').value = watch.purchasedDate || '';
+    document.getElementById('status').value = watch.status || 'Owned';
+    document.getElementById('serialNumber').value = watch.serialNumber || '';
+    document.getElementById('shippingFees').value = watch.shippingFees || '';
+    document.getElementById('lugWidth').value = watch.lugWidth || '';
+    document.getElementById('strap').value = watch.strap || '';
+    document.getElementById('serviceDate').value = watch.serviceDate || '';
 
     // FIX: Load existing images into the working array
     selectedImages = watch.images ? [...watch.images] : [];
@@ -1124,21 +1205,68 @@ function editCurrentWatch() {
     watchModal.classList.add('active');
 }
 
-// Delete current watch
+// Delete current watch (with 10-second Undo)
 async function deleteCurrentWatch() {
     if (!currentWatchId) return;
-    
+
     if (confirm('Delete this watch?')) {
         try {
+            const deleted = await getWatch(currentWatchId);
             await deleteWatch(currentWatchId);
             await loadWatches();
             refreshView();
             closeDetailModal();
+            if (deleted) showUndoToast(deleted);
         } catch (error) {
             console.error('Delete error:', error);
             alert('Error deleting watch');
         }
     }
+}
+
+function showUndoToast(deletedWatch) {
+    lastDeletedWatch = deletedWatch;
+    const toast = document.getElementById('toast');
+    const toastText = document.getElementById('toastText');
+    const undoBtn = document.getElementById('toastUndoBtn');
+    if (!toast || !toastText || !undoBtn) return;
+    toastText.textContent = 'Deleted ' + ((deletedWatch.brand || '') + ' ' + (deletedWatch.modelName || '')).trim();
+    toast.style.display = 'flex';
+    if (undoTimer) clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => {
+        toast.style.display = 'none';
+        lastDeletedWatch = null;
+    }, 10000);
+    undoBtn.onclick = async () => {
+        if (!lastDeletedWatch) return;
+        const restore = lastDeletedWatch;
+        lastDeletedWatch = null;
+        if (undoTimer) clearTimeout(undoTimer);
+        toast.style.display = 'none';
+        try {
+            await saveWatch(restore); // same id -> put() restores it
+            await loadWatches();
+            refreshView();
+        } catch (error) {
+            console.error('Undo delete error:', error);
+            alert('Could not restore watch');
+        }
+    };
+}
+
+// Last-export tracking (localStorage; reminder after 30 days / never)
+function updateLastExportInfo() {
+    const el = document.getElementById('lastExportInfo');
+    if (!el) return;
+    const raw = localStorage.getItem('klWatchLastExportAt');
+    if (!raw) {
+        el.textContent = '⚠️ Never exported from this device — export a backup to keep your collection safe.';
+        return;
+    }
+    const when = new Date(raw);
+    const days = Math.floor((Date.now() - when.getTime()) / 86400000);
+    el.textContent = 'Last export: ' + when.toLocaleDateString() +
+        (days > 30 ? ' ⚠️ Over 30 days ago — time for a fresh backup.' : '');
 }
 
 // EXPORT DATA
@@ -1149,7 +1277,7 @@ async function exportPWAData() {
     }
     
     const exportData = {
-        version: '2026.7.17.1',
+        version: '2026.12.31.1',
         exportDate: new Date().toISOString(),
         platform: 'PWA-iOS',
         watches: watches
@@ -1164,6 +1292,8 @@ async function exportPWAData() {
     a.click();
     
     URL.revokeObjectURL(url);
+    localStorage.setItem('klWatchLastExportAt', new Date().toISOString());
+    updateLastExportInfo();
     alert(`Exported ${watches.length} watches!`);
 }
 
@@ -1182,15 +1312,31 @@ async function importPWAData(file) {
             let added = 0;
             let skipped = 0;
             
-            for (const watch of importedWatches) {
-                // Check for duplicates by moduleNumber
-                const exists = watches.some(w => w.moduleNumber === watch.moduleNumber);
-                
-                if (!exists) {
-                    await saveWatch(watch);
-                    added++;
-                } else {
+            const norm = (v) => String(v == null ? '' : v).trim().toLowerCase();
+            const isDuplicate = (candidate, pool) => pool.some(w => {
+                // Same serial number = same watch.
+                if (norm(candidate.serialNumber) && norm(candidate.serialNumber) === norm(w.serialNumber)) return true;
+                // Brand + model + module all present and equal = duplicate.
+                // A blank module alone never makes two watches duplicates.
+                return norm(candidate.brand) && norm(candidate.modelName) && norm(candidate.moduleNumber) &&
+                    norm(candidate.brand) === norm(w.brand) &&
+                    norm(candidate.modelName) === norm(w.modelName) &&
+                    norm(candidate.moduleNumber) === norm(w.moduleNumber);
+            });
+
+            for (const imported of importedWatches) {
+                if (!imported || typeof imported !== 'object') { skipped++; continue; }
+                const watch = Object.assign({}, imported);
+                delete watch.id; // never overwrite an existing record by id
+                if (!watch.status) watch.status = 'Owned';
+                if (!Array.isArray(watch.images)) watch.images = [];
+                if (isDuplicate(watch, watches)) {
                     skipped++;
+                } else {
+                    const newId = await saveWatch(watch);
+                    watch.id = newId;
+                    watches.push(watch); // dedupe within the import file too
+                    added++;
                 }
             }
             
@@ -1203,6 +1349,14 @@ async function importPWAData(file) {
         }
     };
     reader.readAsText(file);
+}
+
+// Register service worker (relative path: works on GitHub Pages sub-path)
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./service-worker.js')
+            .catch((err) => console.warn('Service worker registration failed', err));
+    });
 }
 
 // Start the app
