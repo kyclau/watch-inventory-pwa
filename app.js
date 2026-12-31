@@ -526,11 +526,16 @@ function render() {
         }
 
         const totalHKD = sortedWatches.reduce((sum, w) => sum + parseMoney(w.finalPriceHKD), 0);
+        const formattedTotal = totalHKD > 0
+            ? 'HK$ ' + totalHKD.toLocaleString(undefined, {maximumFractionDigits: 0})
+            : '';
+        const summaryEl = document.getElementById('statsSummaryValue');
+        if (summaryEl) {
+            summaryEl.textContent = formattedTotal ? ' · ' + formattedTotal : '';
+        }
         const totalEl = document.getElementById('totalValue');
         if (totalEl) {
-            totalEl.textContent = totalHKD > 0
-                ? 'Total value: HK$ ' + totalHKD.toLocaleString(undefined, {maximumFractionDigits: 0})
-                : '';
+            totalEl.textContent = formattedTotal ? 'Total value: ' + formattedTotal : '';
         }
         const byBrand = {};
         sortedWatches.forEach(w => {
@@ -539,8 +544,9 @@ function render() {
         });
         const brandEl = document.getElementById('brandCounts');
         if (brandEl) {
-            brandEl.textContent = Object.keys(byBrand).sort()
-                .map(b => b + ' × ' + byBrand[b]).join('  ·  ');
+            brandEl.textContent = Object.entries(byBrand)
+                .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+                .map(([brand, count]) => brand + ' × ' + count).join('\n');
         }
     }
 
@@ -573,6 +579,18 @@ function render() {
 
 // Setup event listeners
 function setupEventListeners() {
+    const statsToggle = document.getElementById('statsToggle');
+    const statsDetails = document.getElementById('statsDetails');
+    const statsChevron = document.getElementById('statsChevron');
+    if (statsToggle && statsDetails) {
+        statsToggle.addEventListener('click', () => {
+            const expanded = statsToggle.getAttribute('aria-expanded') === 'true';
+            statsToggle.setAttribute('aria-expanded', String(!expanded));
+            statsDetails.hidden = expanded;
+            if (statsChevron) statsChevron.textContent = expanded ? '▾' : '▴';
+        });
+    }
+
     addWatchBtn.addEventListener('click', () => openAddModal());
     emptyAddBtn.addEventListener('click', () => openAddModal());
     document.getElementById('closeModal').addEventListener('click', closeAddModal);
