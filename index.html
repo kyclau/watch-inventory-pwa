@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#000000">
@@ -17,30 +17,37 @@
             <h1><img src="logo.png" alt="Logo" class="header-logo"> KL's Watches</h1>
             <div style="display: flex; gap: 8px;">
                 <button class="btn-add" id="addWatchBtn">+ Add</button>
-                <button class="btn-sync" id="syncMenuBtn" style="background: #007bff; padding: 10px 15px; border-radius: 8px; border: none; color: white; cursor: pointer;">📤</button>
+                <button class="btn-sync" id="syncMenuBtn" aria-label="Sync data (export / import)" style="background: #007bff; padding: 10px 15px; border-radius: 8px; border: none; color: white; cursor: pointer;">📤</button>
             </div>
         </header>
 
         <div class="stats" id="statsBar">
             <span id="watchCount">0 watches</span>
             <span id="filterActiveCount" style="display:none; color:#F21E4A; font-weight:bold; margin-left:10px;">(Filtered)</span>
+            <div id="totalValue" class="stats-sub"></div>
+            <div id="brandCounts" class="stats-sub"></div>
+        </div>
+
+        <div class="search-controls">
+            <label for="searchInput" class="sr-only">Search watches</label>
+            <input type="search" id="searchInput" placeholder="Search brand, model, module, serial, notes…" autocomplete="off">
         </div>
 
         <div class="sort-controls">
-            <label>Sort:</label>
+            <label for="sortField">Sort:</label>
             <select id="sortField">
                 <option value="brandModel">Brand + Model</option>
                 <option value="finalPriceHKD">Final Price</option>
                 <option value="purchasedDate">Purchased Date</option>
                 <option value="year">Release Year</option>
             </select>
-            <button class="sort-order-btn" id="sortOrderBtn" title="Toggle Sort Order">↑</button>
+            <button class="sort-order-btn" id="sortOrderBtn" title="Toggle Sort Order" aria-label="Toggle sort order">↑</button>
             
             <div style="width:1px; height:20px; background:rgba(255,255,255,0.2); margin:0 8px;"></div>
             
             <label>Filter:</label>
-            <button class="filter-btn" id="openFilterBtn" title="Open Filters">🔍</button>
-            <button class="clear-filters-btn" id="clearFiltersBtn" title="Clear All Filters" style="display:none;">✕</button>
+            <button class="filter-btn" id="openFilterBtn" title="Open Filters" aria-label="Open filters">🔍</button>
+            <button class="clear-filters-btn" id="clearFiltersBtn" title="Clear All Filters" aria-label="Clear all filters" style="display:none;">✕</button>
         </div>
 
         <div class="grid" id="watchGrid"></div>
@@ -62,14 +69,14 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h2 id="modalTitle">Add Watch</h2>
-                <button class="close-btn" id="closeModal">✕</button>
+                <button class="close-btn" id="closeModal" aria-label="Close">✕</button>
             </div>
             <div class="modal-body">
                 <form id="watchForm">
                     <input type="hidden" id="watchId">
                     
                     <div class="form-group">
-                        <label>Brand</label>
+                        <label for="brand">Brand</label>
                         <select id="brand">
                             <option value="">Select...</option>
                             <option value="G-Shock">G-Shock</option>
@@ -84,24 +91,39 @@
                     </div>
 
                     <div class="form-group">
-                        <label>Model</label>
+                        <label for="modelName">Model</label>
                         <input type="text" id="modelName" placeholder="e.g., Submariner" required>
                     </div>
 
                     <div class="form-row">
                         <div class="form-group">
-                            <label>Module Number</label>
+                            <label for="status">Status</label>
+                            <select id="status">
+                                <option value="Owned" selected>Owned</option>
+                                <option value="Sold">Sold</option>
+                                <option value="Wishlist">Wishlist</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="serialNumber">Serial Number</label>
+                            <input type="text" id="serialNumber" placeholder="e.g., 123456">
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="moduleNumber">Module Number</label>
                             <input type="text" id="moduleNumber" placeholder="e.g., 16613">
                         </div>
                         <div class="form-group">
-                            <label>Price</label>
+                            <label for="price">Price</label>
                             <input type="text" id="price" placeholder="e.g., $12,500">
                         </div>
                     </div>
 
                     <div class="form-row">
                         <div class="form-group">
-                            <label>Currency</label>
+                            <label for="currency">Currency</label>
                             <select id="currency">
                                 <option value="HKD">HKD ($)</option>
                                 <option value="USD">USD ($)</option>
@@ -115,15 +137,26 @@
                             <input type="text" id="currencyOther" placeholder="Enter currency" class="hidden">
                         </div>
                         <div class="form-group">
-                            <label>Case Size</label>
+                            <label for="caseSize">Case Size</label>
                             <input type="text" id="caseSize" placeholder="e.g., 40mm">
                         </div>
                     </div>
 
-                    <!-- Add this new row for Final Price -->
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="shippingFees">Shipping / Fees (same currency)</label>
+                            <input type="text" id="shippingFees" placeholder="e.g., 1,500">
+                        </div>
+                        <div class="form-group">
+                            <label for="lugWidth">Strap / Lug Width</label>
+                            <input type="text" id="lugWidth" placeholder="e.g., 20mm">
+                        </div>
+                    </div>
+
+                    <!-- Final Price (price + shipping/fees, converted) -->
                     <div class="form-row">
                         <div class="form-group" style="grid-column: 1 / -1;">
-                            <label>Final Price (HKD)</label>
+                            <label for="finalPriceHKD">Final Price (HKD)</label>
                             <input type="text" id="finalPriceHKD" placeholder="Auto-calculated" readonly style="background-color: #f0f0f0; font-weight: bold; color: #e94560;">
                             <small id="rateInfo" style="color: #666; font-size: 11px; display: block; margin-top: 4px;"></small>
                         </div>
@@ -131,7 +164,7 @@
                     
                     <div class="form-row">
                         <div class="form-group">
-                            <label>Case Material</label>
+                            <label for="caseMaterial">Case Material</label>
                             <select id="caseMaterial">
                                 <option value="">Select...</option>
                                 <option value="Resin">Resin</option>
@@ -145,7 +178,7 @@
                             <input type="text" id="caseMaterialOther" placeholder="Specify material" class="hidden">
                         </div>
                         <div class="form-group">
-                            <label>Movement</label>
+                            <label for="movement">Movement</label>
                             <select id="movement">
                                 <option value="">Select...</option>
                                 <option value="Quartz">Quartz</option>
@@ -159,7 +192,7 @@
 
                     <div class="form-row">
                         <div class="form-group">
-                            <label>Condition</label>
+                            <label for="condition">Condition</label>
                             <select id="condition">
                                 <option value="">Select...</option>
                                 <option value="Brand New">Brand New</option>
@@ -172,13 +205,13 @@
                             </select>
                         </div>
                         <div class="form-group">
-                            <label>Release Year</label>
+                            <label for="year">Release Year</label>
                             <input type="number" id="year" placeholder="e.g., 2020">
                         </div>
                     </div>
 
                     <div class="form-group">
-                        <label>Box & Papers</label>
+                        <label for="boxPapers">Box & Papers</label>
                         <select id="boxPapers">
                             <option value="">Select...</option>
                             <option value="Yes">Yes</option>
@@ -189,7 +222,7 @@
                     </div>
 
                     <div class="form-group">
-                        <label>Battery</label>
+                        <label for="battery">Battery</label>
                         <select id="battery">
                             <option value="">Select...</option>
                             <option value="CR1616">CR1616</option>
@@ -211,33 +244,44 @@
                         <input type="text" id="batteryOther" placeholder="Specify battery type" class="hidden">
                     </div>
 
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="strap">Strap</label>
+                            <input type="text" id="strap" placeholder="e.g., Resin / NATO / bracelet">
+                        </div>
+                        <div class="form-group">
+                            <label for="serviceDate">Battery / Service Date</label>
+                            <input type="date" id="serviceDate">
+                        </div>
+                    </div>
+
                     <div class="form-group">
-                        <label>Seller</label>
+                        <label for="seller">Seller</label>
                         <input type="text" id="seller" placeholder="e.g., Chrono24 Dealer">
                     </div>
 
                     <div class="form-group">
-                        <label>Location</label>
+                        <label for="location">Location</label>
                         <input type="text" id="location" placeholder="e.g., New York, USA">
                     </div>
 
                     <div class="form-group">
-                        <label>URL</label>
+                        <label for="url">URL</label>
                         <input type="url" id="url" placeholder="https://...">
                     </div>
 
                     <div class="form-group">
-                        <label>Description</label>
+                        <label for="description">Description</label>
                         <textarea id="description" rows="3" placeholder="Additional notes..."></textarea>
                     </div>
 
                     <div class="form-group">
-                        <label>Purchased Date</label>
+                        <label for="purchasedDate">Purchased Date</label>
                         <input type="date" id="purchasedDate">
                     </div>
 
                     <div class="form-group">
-                        <label>Images</label>
+                        <label for="images">Images</label>
                         <input type="file" id="images" accept="image/*" multiple>
                         <div class="image-preview" id="imagePreview"></div>
                     </div>
@@ -255,13 +299,13 @@
         <div class="modal-content modal-large">
             <div class="modal-header">
                 <h2 id="detailTitle">Watch Details</h2>
-                <button class="close-btn" id="closeDetail">✕</button>
+                <button class="close-btn" id="closeDetail" aria-label="Close">✕</button>
             </div>
             <div class="modal-body">
                 <div class="image-gallery" id="detailGallery">
                     <img class="gallery-main" id="galleryMain" src="" alt="Watch">
-                    <button class="gallery-nav gallery-prev" id="galleryPrev">‹</button>
-                    <button class="gallery-nav gallery-next" id="galleryNext">›</button>
+                    <button class="gallery-nav gallery-prev" id="galleryPrev" aria-label="Previous image">‹</button>
+                    <button class="gallery-nav gallery-next" id="galleryNext" aria-label="Next image">›</button>
                     <div class="gallery-thumbnails" id="galleryThumbnails"></div>
                     <div class="image-count" id="imageCount"></div>
                 </div>
@@ -275,6 +319,11 @@
         </div>
     </div>
 
+    <div id="toast" class="toast" role="status" aria-live="polite" style="display:none;">
+        <span id="toastText"></span>
+        <button type="button" id="toastUndoBtn">Undo</button>
+    </div>
+
     <script src="app.js"></script>
 
     <!-- NEW: Filter Modal -->
@@ -282,36 +331,48 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h2>Filter Watches</h2>
-                <button class="close-btn" id="closeFilterBtn">✕</button>
+                <button class="close-btn" id="closeFilterBtn" aria-label="Close">✕</button>
             </div>
             <div class="modal-body">
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Brand</label>
+                        <label for="filterBrand">Brand</label>
                         <select id="filterBrand"><option value="">All</option></select>
                     </div>
                     <div class="form-group">
-                        <label>Battery</label>
+                        <label for="filterBattery">Battery</label>
                         <select id="filterBattery"><option value="">All</option></select>
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Module</label>
+                        <label for="filterModule">Module</label>
                         <select id="filterModule"><option value="">All</option></select>
                     </div>
                     <div class="form-group">
-                        <label>Material</label>
+                        <label for="filterMaterial">Material</label>
                         <select id="filterMaterial"><option value="">All</option></select>
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Movement</label>
+                        <label for="filterStatus">Status</label>
+                        <select id="filterStatus">
+                            <option value="">All</option>
+                            <option value="Owned">Owned</option>
+                            <option value="Sold">Sold</option>
+                            <option value="Wishlist">Wishlist</option>
+                        </select>
+                    </div>
+                    <div class="form-group"></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="filterMovement">Movement</label>
                         <select id="filterMovement"><option value="">All</option></select>
                     </div>
                     <div class="form-group">
-                        <label>Location</label>
+                        <label for="filterLocation">Location</label>
                         <select id="filterLocation"><option value="">All</option></select>
                     </div>
                 </div>
@@ -328,10 +389,11 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h2>Sync Data</h2>
-                <button class="close-btn" id="closeSyncModal">✕</button>
+                <button class="close-btn" id="closeSyncModal" aria-label="Close">✕</button>
             </div>
             <div class="modal-body">
                 <p style="color: #C1A981; margin-bottom: 20px; font-size: 13px;">Transfer watches between Chrome Extension and PWA</p>
+                <p id="lastExportInfo" style="color: #ffffff; margin-bottom: 16px; font-size: 13px;"></p>
                 
                 <button class="btn-primary" id="exportPWADataBtn" style="width: 100%; padding: 14px; margin-bottom: 12px; background: #C1A981;">📥 Export to JSON</button>
                 
